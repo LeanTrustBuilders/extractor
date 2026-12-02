@@ -25,7 +25,7 @@
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "eb9058399ec7ee324fcdc5b982756cd73714cdb4",
+   "rev": "c40ce8c7e52e93ce9a7cbb033d9d7cf31f9fda75",
    "name": "MeaningGraph",
    "manifestFile": "lake-manifest.json",
    "inputRev": "lean-v4.36.0-rc2",
