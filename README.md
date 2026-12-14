@@ -276,5 +276,6 @@ identical, overlays version B (`test/fixture-b`: a definition changed, a stateme
 changed, a binder and a theorem renamed), extracts again, and checks how each hash moves, the edges
 of each notion and the facets. It also checks extraction in parts (in one run, and part by part then
 merged), skipped modules, the upstream closure, the kernel check (which must catch a dropped edge),
-the well-definedness facet, and the attributes facet. With `KEEP_DIR`, it keeps the datasets: they
+the well-definedness facet, the attributes facet, and that `bridge-export` of a large cone (of core
+Lean's own constants) ends within a time limit. With `KEEP_DIR`, it keeps the datasets: they
 are the test vectors of specs, evidence-core and referee-site.
