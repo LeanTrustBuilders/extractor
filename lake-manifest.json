@@ -15,7 +15,7 @@
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "ac38af24c0c1368bfe1c2ac136b76662b8356aff",
+   "rev": "f1cf5ca3dd76b278c8d58634ca35c8f87af91857",
    "name": "TrustAnnotations",
    "manifestFile": "lake-manifest.json",
    "inputRev": "lean-v4.37.0-rc1",

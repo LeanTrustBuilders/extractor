@@ -55,7 +55,7 @@ open Lean
 def datasetSpec : String := "ltb-dataset/2"
 
 /-- This extractor's version. -/
-def extractorVersion : String := "0.21.0"
+def extractorVersion : String := "0.21.1"
 
 /-- The name of the local hash, `MeaningGraph.Hash.Walk.localHash`, recorded in `meta.json`. Bump it
 whenever that changes, since stored records compare against it. -/
@@ -539,7 +539,8 @@ def collectPart (cfg : Config) (mods : Array Name) (project : String) (t0 : Nat)
   let propertyRows ← Restored.propertyRows env walk ownedSet.contains
   if !propertyRows.isEmpty then
     facets := facets.push (facetInfo "characterization.property" "characterization.property/1" "for each \
-        theorem that characterizes a definition totally (`∀ args x, x = d args ↔ P x args`, on Lean's \
+        theorem that characterizes a definition totally (`x = d args ↔ P x args`, `d args = e`, `d args ↔ P` \
+        or `x ∈ d args ↔ P x` for a set, for every argument and with no other assumption, on Lean's \
         standard axioms) by a property that does not rest on it: the definition (`of`), its `meaning` \
         hash, and the `property` hash, the theorem's meaning hash with a marker in the place of the \
         definition", propertyRows)

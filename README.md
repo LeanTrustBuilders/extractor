@@ -251,9 +251,10 @@ their types, and is not restored. When that hash is a review's, the declaration 
 reviewed only at declarations certified equal, and the review can be carried (S3). `bridge-restored
 --import <Module> --names <names.json> --out <f>` computes the same for named declarations.
 
-**Characterizations** certify a rewritten definition too, without its old version. A theorem
-`∀ args x, x = d args ↔ P x args`, annotated `@[characterization]`, for every argument of `d` and with no
-other assumption, says that `d args` is the one object with the property `P`. The facet
+**Characterizations** certify a rewritten definition too, without its old version. A theorem annotated
+`@[characterization]` that says, for every argument of `d` and with no other assumption, which object
+`d args` is (`x = d args ↔ P x args`, `d args = e`, `d args ↔ P`, or `x ∈ d args ↔ P x` for a set: total,
+TrustAnnotations' `totalCharacterization?`) makes `d args` the one object with the property `P`. The facet
 `characterization.property` gives each such theorem its **property hash** (`ltb-property/1`), its meaning
 hash with a marker in the place of `d`; one whose property rests on `d` has none, and the facet leaves it
 out. With `--characterized <dir>`, the dataset of an earlier version, a definition that a theorem of the
