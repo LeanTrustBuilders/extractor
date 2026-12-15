@@ -39,6 +39,8 @@ structure Config where
   proofs : Option System.FilePath := none
   /-- `export`: the declarations to state a goal for. -/
   goals : Option System.FilePath := none
+  /-- `restored`: datasets of earlier versions whose characterizations certify roots too. -/
+  characterized : Array System.FilePath := #[]
   /-- `export`: the namespace of the rebuilt constants (`<ns>.OLD.c`, `<ns>.goal.c`). -/
   ns : String := ""
   /-- `export`: what the old version is, recorded in the file and on every goal. -/

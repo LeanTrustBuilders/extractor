@@ -12,7 +12,8 @@
 # Usage: test/run.sh [KEEP_DIR]   (after `lake build` of the extractor)
 #   With KEEP_DIR, the datasets are copied to KEEP_DIR/fixture-a, KEEP_DIR/fixture-b,
 #   KEEP_DIR/fixture-b-partial, KEEP_DIR/fixture-b-closure, KEEP_DIR/fixture-bridges,
-#   KEEP_DIR/fixture-restored, KEEP_DIR/fixture-a2 and KEEP_DIR/fixture-restored-structure.
+#   KEEP_DIR/fixture-restored, KEEP_DIR/fixture-a2, KEEP_DIR/fixture-restored-structure,
+#   KEEP_DIR/fixture-a3 and KEEP_DIR/fixture-characterized.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -483,6 +484,108 @@ assert rows["Fixture.dblOf"]["hash"] != h["Fixture.dblOf"]["hash"], rows["Fixtur
 EOF16
 echo "ok: a structure's bridge (up-to), and hashes with its old hash restored are A's"
 
+# Characterizations, the other certificate. `Fixture/Characterized.lean` in A and in C, where each
+# definition is rewritten:
+# * `big`, characterized by the same property (`big_iff`): certified;
+# * `far`, whose property mentions `big`: certified in the round after `big`;
+# * `fourfold`, whose property mentions `Doubler`, the structure bridged above: certified `up-to`, with
+#   the bridge;
+# * `loop`, which did change, with a characterization that is proved but rests on `loop` through
+#   `afterLoop`: not certified;
+# * `capped`, characterized on a domain only, and `other`, by another property in C: not certified.
+# What rests on the certified ones has A's hash again, and nothing else does.
+cat > "$work/a2/Fixture/Characterized.lean" <<'EOF17'
+import Fixture.Doubler
+import TrustAnnotations
+
+namespace Fixture.Char
+
+def big (n : Nat) : Nat := n + 10
+@[characterization] theorem big_iff (n m : Nat) : m = big n ↔ m = n + 10 := Iff.rfl
+def far (n : Nat) : Nat := big n + big n
+@[characterization] theorem far_iff (n m : Nat) : m = far n ↔ m = 2 * big n := by unfold far; omega
+def fourfold {α : Type} [Add α] [Doubler α] (a : α) : α := Doubler.dbl (Doubler.dbl a)
+@[characterization] theorem fourfold_iff {α : Type} [Add α] [Doubler α] (a b : α) :
+    b = fourfold a ↔ b = Doubler.dbl (Doubler.dbl a) := Iff.rfl
+def loop (n : Nat) : Nat := n + 1
+def afterLoop (n : Nat) : Nat := loop n + 1
+set_option characterization.checkNotCircular false in
+@[characterization] theorem loop_iff (n m : Nat) : m = loop n ↔ m + 1 = afterLoop n := by unfold afterLoop; omega
+def capped (n : Nat) : Nat := if n ≤ 7 then n else 7
+@[characterization] theorem capped_iff (n m : Nat) (h : n ≤ 7) : m = capped n ↔ m = n := by simp [capped, h]
+def other (n : Nat) : Nat := n + 3
+@[characterization] theorem other_iff (n m : Nat) : m = other n ↔ m = n + 3 := Iff.rfl
+
+theorem big_le (n : Nat) : n ≤ big n := (big_iff n _).1 rfl ▸ Nat.le_add_right ..
+def useFar (n : Nat) : Nat := far n + big n
+def useFourfold {α : Type} [Add α] [Doubler α] (a : α) : α := fourfold a + a
+def useLoop (n : Nat) : Nat := loop n + big n
+def useCapped (n : Nat) : Nat := capped n + big n
+def useOther (n : Nat) : Nat := other n + big n
+
+end Fixture.Char
+EOF17
+python3 - "$work/a2/Fixture/Characterized.lean" "$work/c/Fixture/Characterized.lean" <<'EOF18'
+import sys
+s = open(sys.argv[1]).read()
+for a, b in [
+    ("def big (n : Nat) : Nat := n + 10\n", "def big : Nat → Nat\n  | 0 => 10\n  | n + 1 => big n + 1\n"
+     "theorem big_eq (n : Nat) : big n = n + 10 := by\n  induction n with\n  | zero => rfl\n  | succ n ih => rw [big, ih]\n"),
+    ("m = big n ↔ m = n + 10 := Iff.rfl", "m = big n ↔ m = n + 10 := by rw [big_eq]"),
+    ("def far (n : Nat) : Nat := big n + big n", "def far (n : Nat) : Nat := 2 * big n"),
+    ("m = far n ↔ m = 2 * big n := by unfold far; omega", "m = far n ↔ m = 2 * big n := Iff.rfl"),
+    ("(a : α) : α := Doubler.dbl (Doubler.dbl a)", "(a : α) : α := let b := Doubler.dbl a; Doubler.dbl b"),
+    ("def loop (n : Nat) : Nat := n + 1", "def loop (n : Nat) : Nat := n + 2"),
+    ("if n ≤ 7 then n else 7", "if n ≤ 7 then n else 8"),
+    ("def other (n : Nat) : Nat := n + 3", "def other (n : Nat) : Nat := n + 4"),
+    ("m = other n ↔ m = n + 3", "m = other n ↔ m = n + 4"),
+]:
+    assert s.count(a) == 1, a
+    s = s.replace(a, b)
+open(sys.argv[2], "w").write(s)
+EOF18
+(cd "$work/a2" && lake build -q Fixture.Characterized >/dev/null)
+(cd "$work/a2" && lake env "$bin" extract --root Fixture --out "$work/out-a-characterized" --commit A3 --repo test/fixture >/dev/null)
+(cd "$work/c" && lake build -q Fixture.Characterized >/dev/null)
+restored=(--root Fixture --restored Fixture.DoublerBridges --restored Fixture.Characterized --characterized "$work/out-a-characterized" \
+  --commit C --repo test/fixture)
+(cd "$work/c" && lake env "$bin" extract "${restored[@]}" --out "$work/out-characterized" >/dev/null)
+(cd "$work/c" && lake env "$bin" extract "${restored[@]}" --parts 4 --out "$work/out-characterized-parts" >/dev/null)
+diff -r "$work/out-characterized/facets" "$work/out-characterized-parts/facets" >/dev/null \
+  || { echo "FAIL: the certified roots depend on how the extraction is split" >&2; exit 1; }
+python3 - "$work/out-a-characterized" "$work/out-characterized" <<'EOF19'
+import json, sys
+from pathlib import Path
+a, c = map(Path, sys.argv[1:])
+def hashes(d): return {r["name"]: r["hashes"]["meaning"] for r in map(json.loads, (d / "decls.jsonl").read_text().splitlines())}
+def facet(d, f): return {r["decl"]: r for r in map(json.loads, (d / f"facets/{f}.jsonl").read_text().splitlines())}
+ha, hc, pa, pc = hashes(a), hashes(c), facet(a, "characterization.property"), facet(c, "characterization.property")
+N = "Fixture.Char."
+mine = {n for n in pa if n.startswith(N)}
+# one property hash for each total characterization whose property does not rest on the definition
+assert mine == {N + t for t in ("big_iff", "far_iff", "fourfold_iff", "other_iff")} == {n for n in pc if n.startswith(N)}, mine
+for t in mine:
+    assert pa[t]["of"] == pc[t]["of"] and pa[t]["meaning"] == ha[pa[t]["of"]] != hc[pa[t]["of"]] == pc[t]["meaning"], (pa[t], pc[t])
+# as they are, only `big`'s properties agree: the others' mention something rewritten, or differ
+assert {t for t in mine if pa[t]["property"] == pc[t]["property"]} == {N + "big_iff"}
+rows = facet(c, "bridge.restored")
+def cited(n): return [r["theorem"] for r in rows[N + n]["bridges"]], [r["theorem"] for r in rows[N + n]["characterizations"]]
+bridge = "Fixture.Bridges.FromA2.bridge.Fixture.Doubler"
+for n, relation, bridges, chars in [
+        ("big", "eq", [], ["big_iff"]), ("big_le", "eq", [], ["big_iff"]),
+        ("far", "eq", [], ["big_iff", "far_iff"]), ("useFar", "eq", [], ["big_iff", "far_iff"]),
+        ("fourfold", "up-to", [bridge], ["fourfold_iff"]), ("useFourfold", "up-to", [bridge], ["fourfold_iff"])]:
+    r = rows[N + n]
+    assert r["hash"] == ha[N + n] != hc[N + n] and r["relation"] == relation, (n, r, ha[N + n])
+    assert cited(n) == (bridges, [N + t for t in chars]), (n, cited(n))
+[r] = rows[N + "big_le"]["characterizations"]
+assert r == {"theorem": N + "big_iff", "of": N + "big", "oldHash": ha[N + "big"], "relation": "eq",
+             "property": pa[N + "big_iff"]["property"], "from": {"repo": "test/fixture", "commit": "A3"}}, r
+for n in ["loop", "useLoop", "afterLoop", "capped", "useCapped", "other", "useOther"]:
+    assert N + n not in rows or rows[N + n]["hash"] != ha[N + n], (n, rows.get(N + n))
+EOF19
+echo "ok: definitions rewritten with the same characterization, and what rests on them, have A's hashes"
+
 # Module docstrings. A Markdown one is recorded as written. A Verso one (`set_option doc.verso true`)
 # is not where Lean keeps Markdown ones, and before 0.19.1 the module had no docstring at all: each
 # is rendered to Markdown, its sections at their level in the module (`#` the title, `##` a section).
@@ -516,7 +619,7 @@ echo "ok: module docstrings, Markdown as written and Verso rendered to Markdown"
 if [ $# -ge 1 ]; then
   mkdir -p "$1"
   rm -rf "$1/fixture-a" "$1/fixture-b" "$1/fixture-b-partial" "$1/fixture-b-closure" "$1/fixture-bridges" "$1/fixture-restored" \
-    "$1/fixture-a2" "$1/fixture-restored-structure"
+    "$1/fixture-a2" "$1/fixture-restored-structure" "$1/fixture-a3" "$1/fixture-characterized"
   cp -r "$work/out-a" "$1/fixture-a"
   cp -r "$work/out-b" "$1/fixture-b"
   cp -r "$work/out-b-partial" "$1/fixture-b-partial"
@@ -525,5 +628,7 @@ if [ $# -ge 1 ]; then
   cp -r "$work/out-restored" "$1/fixture-restored"
   cp -r "$work/out-a-structure" "$1/fixture-a2"
   cp -r "$work/out-restored-doubler" "$1/fixture-restored-structure"
+  cp -r "$work/out-a-characterized" "$1/fixture-a3"
+  cp -r "$work/out-characterized" "$1/fixture-characterized"
   echo "kept the datasets in $1"
 fi

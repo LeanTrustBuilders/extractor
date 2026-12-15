@@ -247,9 +247,25 @@ hash the goal records, its meaning hash with each such goal's declaration keepin
 structure's constructor and recursor with it), the bridges used, each with its relation, and the
 weakest of those: `defeq` (definitionally equal), `eq` (proved equal), `up-to` (a structure proved
 to correspond). A declaration that matches on a rewritten structure binds its `Prop` fields with
-their types, and is not restored. When that hash is a review's, the declaration differs from the version reviewed
-only at proved bridges, and the review can be carried (S3). `bridge-restored --import <Module>
---names <names.json> --out <f>` computes the same for named declarations.
+their types, and is not restored. When that hash is a review's, the declaration differs from the version
+reviewed only at declarations certified equal, and the review can be carried (S3). `bridge-restored
+--import <Module> --names <names.json> --out <f>` computes the same for named declarations.
+
+**Characterizations** certify a rewritten definition too, without its old version. A theorem
+`∀ args x, x = d args ↔ P x args`, annotated `@[characterization]`, for every argument of `d` and with no
+other assumption, says that `d args` is the one object with the property `P`. The facet
+`characterization.property` gives each such theorem its **property hash** (`ltb-property/1`), its meaning
+hash with a marker in the place of `d`; one whose property rests on `d` has none, and the facet leaves it
+out. With `--characterized <dir>`, the dataset of an earlier version, a definition that a theorem of the
+`--restored` modules characterizes here with the property hash it has there is the same in both versions,
+and keeps its old hash. The property is hashed with the declarations certified before it keeping their old
+hashes, so a property may rest on a bridged structure (the relation is then `up-to`, otherwise `eq`) or on
+another definition so characterized, and no definition is certified by way of itself:
+
+```
+lake env trust-extract extract --root MyLibrary --restored MathlibBridges --restored MathlibCatalogue \
+                               --characterized catalogue-on-the-old-mathlib/
+```
 
 ## Build
 

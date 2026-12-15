@@ -55,7 +55,7 @@ open Lean
 def datasetSpec : String := "ltb-dataset/2"
 
 /-- This extractor's version. -/
-def extractorVersion : String := "0.20.1"
+def extractorVersion : String := "0.21.0"
 
 /-- The name of the local hash, `MeaningGraph.Hash.Walk.localHash`, recorded in `meta.json`. Bump it
 whenever that changes, since stored records compare against it. -/
@@ -82,9 +82,12 @@ structure Config where
   project : String := ""
   /-- Whether to compute the `axioms` facet. -/
   axioms : Bool := true
-  /-- The modules holding bridges (mathlib-bridges'): every part imports them too, and the
-  `bridge.restored` facet is computed from their bridges. Empty: no facet. -/
+  /-- The modules holding bridges (mathlib-bridges') and characterizations (mathlib-catalogue's):
+  every part imports them too, and the `bridge.restored` facet is computed from them. Empty: no facet. -/
   restored : Array Name := #[]
+  /-- Datasets of earlier versions: their characterizations, with those of the modules `restored`,
+  certify roots for `bridge.restored` too. -/
+  characterized : Array System.FilePath := #[]
   /-- The number of parts to start with; a part that runs out of memory mappings is split. -/
   parts : Nat := 1
   /-- How many parts to run at once. -/
@@ -533,17 +536,29 @@ def collectPart (cfg : Config) (mods : Array Name) (project : String) (t0 : Nat)
         is among them", rows)
     progress t0 "axioms facet"
 
+  let propertyRows ← Restored.propertyRows env walk ownedSet.contains
+  if !propertyRows.isEmpty then
+    facets := facets.push (facetInfo "characterization.property" "characterization.property/1" "for each \
+        theorem that characterizes a definition totally (`∀ args x, x = d args ↔ P x args`, on Lean's \
+        standard axioms) by a property that does not rest on it: the definition (`of`), its `meaning` \
+        hash, and the `property` hash, the theorem's meaning hash with a marker in the place of the \
+        definition", propertyRows)
+    progress t0 s!"characterization.property facet: {propertyRows.size} characterizations"
+
   if !cfg.restored.isEmpty then
-    let rs ← Restored.roots env
-    -- a walk of its own: the context's has hashed what rests on the roots already
-    let rows ← Restored.rows env (MeaningGraph.Hash.Walk.new env ctx.meaningWalk.rule) walk owned rs
-    facets := facets.push (facetInfo "bridge.restored" "bridge.restored/2" "for each declaration resting \
-        on a rewritten declaration whose old and new versions a bridge in the environment proves \
-        equal, or for a structure corresponding (on Lean's standard axioms, the old copy having the \
-        old hash), its meaning hash with each such root keeping its old hash, the weakest relation \
-        of those roots (`defeq`, `eq`, `up-to`), and the roots it rests on: \
-        `{theorem, of, oldHash, relation}`", rows)
-    progress t0 s!"bridge.restored facet: {rs.size} bridged roots, {rows.size} declarations"
+    -- walks of their own: the context's has hashed what rests on the roots already
+    let fresh := MeaningGraph.Hash.Walk.new env ctx.meaningWalk.rule
+    let rs ← Restored.allRoots env fresh cfg.characterized (Restored.importedBy env cfg.restored)
+    let rows ← Restored.rows env fresh walk owned rs
+    facets := facets.push (facetInfo "bridge.restored" "bridge.restored/3" "for each declaration resting \
+        on a rewritten declaration whose old and new versions are certified equal, or for a structure \
+        corresponding, on Lean's standard axioms: by a bridge in the environment whose old copy has the \
+        old hash, or by characterizations with one property hash in both versions. Its meaning hash with \
+        each such root keeping its old hash, the weakest relation of those roots (`defeq`, `eq`, \
+        `up-to`), and the roots it rests on: `bridges`, `{theorem, of, oldHash, relation}`, and \
+        `characterizations`, with the `property` hash and where the old version is (`from`)", rows)
+    let k := (rs.filter (·.characterized.isSome)).size
+    progress t0 s!"bridge.restored facet: {rs.size - k} bridged roots, {k} characterized, {rows.size} declarations"
 
   if cfg.statements then
     let rows ← statementRows env
@@ -785,7 +800,8 @@ def writeDataset (cfg : Config) (parts : Array Part) (project : String)
     ("hasher", Json.mkObj [("meaning", toJson MeaningGraph.Hash.Rule.meaning.name),
       ("local", toJson localHasherName),
       ("content", toJson MeaningGraph.Hash.contentHasherName),
-      ("defaults", toJson MeaningGraph.Hash.defaultsHasherName)]),
+      ("defaults", toJson MeaningGraph.Hash.defaultsHasherName),
+      ("property", toJson MeaningGraph.Hash.propertyHasherName)]),
     ("counts", Json.mkObj [("nodes", toJson nodes.size), ("project", toJson projectNodes.size),
       ("upstream", toJson upstreamNodes.size)]),
     ("modules", Json.mkObj [("file", toJson "modules.jsonl"), ("count", toJson moduleList.size)]),
@@ -868,6 +884,7 @@ def partFile (dir : System.FilePath) (label : String) : System.FilePath :=
 def partOptions (cfg : Config) : Array String :=
   (if cfg.axioms then #[] else #["--no-axioms"]) ++
     cfg.restored.foldl (fun a m => a ++ #["--restored", m.toString]) #[] ++
+    cfg.characterized.foldl (fun a d => a ++ #["--characterized", d.toString]) #[] ++
     (if cfg.statements then #[] else #["--no-statements"]) ++
     (if cfg.refs then #[] else #["--no-refs"]) ++
     (if cfg.signatures then #[] else #["--no-signatures"]) ++
