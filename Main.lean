@@ -45,6 +45,9 @@ Options for `extract`:
                        definitions the bridges of <Module> (mathlib-bridges') prove equal, and the
                        structures they prove to correspond, keeping their old hashes; every part
                        imports <Module> too (repeatable)
+  --characterized <dir> with --restored: the dataset of an earlier version of the modules given
+                       there. A definition they characterize by the same property as that dataset
+                       (the facet characterization.property) keeps its old hash too (repeatable)
   --no-statements      skip the statement facet (each statement taken apart and pretty-printed)
   --no-refs            in the statement facet, do not record which constant each identifier names
   --no-signatures      skip the signature facet (every node's signature, for hovers)
@@ -71,9 +74,10 @@ Bridges (the old version of a declaration rebuilt in the new environment, for Tr
   lake env trust-extract bridge-export  --import <Module> --names <cone.json> [--goals <goals.json>]
                                         --namespace <NS> --from-library <L> --from-commit <C> --out <f>
   lake env trust-extract bridge-restored --import <Module> --names <names.json> --out <f>
+                                        [--characterized <dir>]
                        the named declarations' meaning hashes with the roots the environment's
-                       bridges prove equal, or corresponding, keeping their old hashes (the
-                       bridge.restored facet)
+                       bridges prove equal, or corresponding, keeping their old hashes, and those
+                       its characterizations certify (the bridge.restored facet)
 
 Check 2 of the suite's self-checks: Lean's kernel checks each project declaration against its
 closure as a dataset records it, and names what the closure lacks:
@@ -139,6 +143,8 @@ partial def parseOpts (args : List String) (cfg : Config) (extra : List (String 
     | none => .error s!"--parts expects a number, got `{v}`"
   | "--no-axioms" :: rest => parseOpts rest { cfg with axioms := false } extra
   | "--restored" :: v :: rest => parseOpts rest { cfg with restored := cfg.restored.push v.toName } extra
+  | "--characterized" :: v :: rest =>
+    parseOpts rest { cfg with characterized := cfg.characterized.push v } extra
   | "--no-statements" :: rest => parseOpts rest { cfg with statements := false } extra
   | "--no-refs" :: rest => parseOpts rest { cfg with refs := false } extra
   | "--no-signatures" :: rest => parseOpts rest { cfg with signatures := false } extra
@@ -231,6 +237,7 @@ partial def parseBridge (args : List String) (cfg : Bridge.Config) : Except Stri
   | "--names" :: v :: rest => parseBridge rest { cfg with names := some v }
   | "--proofs" :: v :: rest => parseBridge rest { cfg with proofs := some v }
   | "--goals" :: v :: rest => parseBridge rest { cfg with goals := some v }
+  | "--characterized" :: v :: rest => parseBridge rest { cfg with characterized := cfg.characterized.push v }
   | "--namespace" :: v :: rest => parseBridge rest { cfg with ns := v }
   | "--from-library" :: v :: rest => parseBridge rest { cfg with fromLibrary := v }
   | "--from-commit" :: v :: rest => parseBridge rest { cfg with fromCommit := v }
@@ -247,6 +254,8 @@ unsafe def main (args : List String) : IO UInt32 := do
     | .ok (cfg, extra) =>
       if cfg.roots.isEmpty then
         IO.eprintln s!"--root is required\n\n{usage}"; return 2
+      if cfg.restored.isEmpty && !cfg.characterized.isEmpty then
+        IO.eprintln "--characterized needs --restored <Module>, the module holding the characterizations"; return 2
       -- All the parts here, one of them only, or none: merging those run elsewhere.
       let mut run := extract
       match (extra.lookup "only-part").bind String.toNat?, extra.lookup "parts-out",
@@ -319,7 +328,8 @@ unsafe def main (args : List String) : IO UInt32 := do
     IO.println s!"trust-extract {extractorVersion}, dataset spec {datasetSpec}, \
       meaning hash {MeaningGraph.Hash.Rule.meaning.name}, local hash {localHasherName}, \
       content hash {MeaningGraph.Hash.contentHasherName}, defaults hash \
-      {MeaningGraph.Hash.defaultsHasherName}, Lean {Lean.versionString}"
+      {MeaningGraph.Hash.defaultsHasherName}, property hash {MeaningGraph.Hash.propertyHasherName}, \
+      Lean {Lean.versionString}"
     return 0
   | sub :: rest =>
     if sub ∈ ["bridge-closure", "bridge-hashes", "bridge-export", "bridge-restored"] then
@@ -331,7 +341,7 @@ unsafe def main (args : List String) : IO UInt32 := do
         try
           match sub with
           | "bridge-closure" => Bridge.closure cfg
-          | "bridge-restored" => Restored.run cfg.imports cfg.names.get! cfg.out
+          | "bridge-restored" => Restored.run cfg.imports cfg.names.get! cfg.out cfg.characterized
           | "bridge-hashes" => Bridge.hashes cfg
           | _ => Bridge.exportCone cfg
           return 0
