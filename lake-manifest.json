@@ -15,7 +15,7 @@
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "afcb7256a69f0b06276d5ea3c5e5692517ed0fa5",
+   "rev": "1e43375490df1570fc2d8dbd415072600e4fd31a",
    "name": "TrustAnnotations",
    "manifestFile": "lake-manifest.json",
    "inputRev": "main",

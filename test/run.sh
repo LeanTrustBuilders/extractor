@@ -586,6 +586,79 @@ for n in ["loop", "useLoop", "afterLoop", "capped", "useCapped", "other", "useOt
 EOF19
 echo "ok: definitions rewritten with the same characterization, and what rests on them, have A's hashes"
 
+# The forms a library states its lemmas in: an equation, a membership in a set, a predicate (a definition,
+# and a structure), each rewritten from A to C with the same statement; and a membership in a list,
+# which does not determine it. What rests on the first four has A's hashes again.
+cp -r "$work/a2" "$work/a4"
+cp -r "$work/c" "$work/c4"
+cat > "$work/a4/Fixture/Forms.lean" <<'EOF20'
+import TrustAnnotations
+
+/-- Mathlib's sets, under their names: a membership in one determines it. -/
+def Set (α : Type) : Type := α → Prop
+instance Set.instMembership {α : Type} : Membership α (Set α) := ⟨fun s a => s a⟩
+
+namespace Fixture.Forms
+
+def thrice (n : Nat) : Nat := n + n + n
+@[characterization] theorem thrice_eq (n : Nat) : thrice n = 3 * n := by unfold thrice; omega
+def odds : Set Nat := fun n => n % 2 = 1
+@[characterization] theorem mem_odds (n : Nat) : n ∈ odds ↔ n % 2 = 1 := Iff.rfl
+def IsBig (n : Nat) : Prop := 10 ≤ n
+@[characterization] theorem isBig_iff (n : Nat) : IsBig n ↔ 10 ≤ n := Iff.rfl
+structure IsPos (n : Nat) : Prop where
+  pos : 0 < n
+@[characterization] theorem isPos_iff (n : Nat) : IsPos n ↔ 0 < n := ⟨fun h => h.pos, fun h => ⟨h⟩⟩
+def dup (l : List Nat) : List Nat := l ++ l
+@[characterization] theorem mem_dup (l : List Nat) (n : Nat) : n ∈ dup l ↔ n ∈ l := by simp [dup]
+
+def useThrice (n : Nat) : Nat := thrice n + 1
+theorem big_of (n : Nat) (h : IsBig n) : IsPos n := ⟨by unfold IsBig at h; omega⟩
+def bigAbove (n : Nat) : Prop := IsBig (n + 1)
+def oddsAbove (n : Nat) : Set Nat := fun m => m ∈ odds ∧ n < m
+def useDup (l : List Nat) : Nat := (dup l).length
+
+end Fixture.Forms
+EOF20
+python3 - "$work/a4/Fixture/Forms.lean" "$work/c4/Fixture/Forms.lean" <<'EOF21'
+import sys
+s = open(sys.argv[1]).read()
+for a, b in [("def thrice (n : Nat) : Nat := n + n + n", "def thrice (n : Nat) : Nat := 3 * n"),
+             ("by unfold thrice; omega", "rfl"),
+             ("fun n => n % 2 = 1\n", "fun n => (n + 1) % 2 = 0\n"),
+             ("n ∈ odds ↔ n % 2 = 1 := Iff.rfl", "n ∈ odds ↔ n % 2 = 1 := by show (n + 1) % 2 = 0 ↔ _; omega"),
+             ("def IsBig (n : Nat) : Prop := 10 ≤ n", "def IsBig (n : Nat) : Prop := 9 < n"),
+             ("IsBig n ↔ 10 ≤ n := Iff.rfl", "IsBig n ↔ 10 ≤ n := by unfold IsBig; omega"),
+             ("  pos : 0 < n\n", "  pos : 1 ≤ n\n"),
+             ("def dup (l : List Nat) : List Nat := l ++ l", "def dup (l : List Nat) : List Nat := l ++ l ++ l")]:
+    assert s.count(a) == 1, a
+    s = s.replace(a, b)
+open(sys.argv[2], "w").write(s)
+EOF21
+(cd "$work/a4" && lake build -q Fixture.Forms >/dev/null)
+(cd "$work/a4" && lake env "$bin" extract --root Fixture --out "$work/out-a4" --commit A4 --repo test/fixture >/dev/null)
+(cd "$work/c4" && lake build -q Fixture.Forms >/dev/null)
+(cd "$work/c4" && lake env "$bin" extract --root Fixture --restored Fixture.Forms --characterized "$work/out-a4" \
+  --commit C4 --repo test/fixture --out "$work/out-c4" >/dev/null)
+python3 - "$work/out-a4" "$work/out-c4" <<'EOF22'
+import json, sys
+from pathlib import Path
+a, c = map(Path, sys.argv[1:])
+def hashes(d): return {r["name"]: r["hashes"]["meaning"] for r in map(json.loads, (d / "decls.jsonl").read_text().splitlines())}
+def facet(d, f): return {r["decl"]: r for r in map(json.loads, (d / f"facets/{f}.jsonl").read_text().splitlines())}
+N = "Fixture.Forms."
+ha, hc, pa = hashes(a), hashes(c), facet(a, "characterization.property")
+# property hashes for the total ones; a list's membership is not total
+assert {n for n in pa if n.startswith(N)} == {N + t for t in ("thrice_eq", "mem_odds", "isBig_iff", "isPos_iff")}, sorted(pa)
+roots = {r["of"] for rows in facet(c, "bridge.restored").values() for r in rows["characterizations"]}
+assert roots == {N + d for d in ("thrice", "odds", "IsBig", "IsPos")}, roots
+rows = facet(c, "bridge.restored")
+for n in ["useThrice", "big_of", "bigAbove", "oddsAbove"]:
+    assert rows[N + n]["hash"] == ha[N + n] != hc[N + n] and rows[N + n]["relation"] == "eq", (n, rows.get(N + n))
+assert N + "useDup" not in rows or rows[N + "useDup"]["hash"] != ha[N + "useDup"]
+EOF22
+echo "ok: equations, memberships in a set and predicates, structures among them, certify their definitions; a list's membership does not"
+
 # Module docstrings. A Markdown one is recorded as written. A Verso one (`set_option doc.verso true`)
 # is not where Lean keeps Markdown ones, and before 0.19.1 the module had no docstring at all: each
 # is rendered to Markdown, its sections at their level in the module (`#` the title, `##` a section).

@@ -24,9 +24,10 @@ old hash its goal records: the copy is the old version itself. Each has a relati
   correspondence. A declaration that matches on the structure binds its `Prop` fields with their
   types, and is not restored.
 
-**A characterization is the other certificate.** A theorem `∀ args x, x = d args ↔ P x args`, for every
-argument of `d` and with no other assumption (TrustAnnotations' `totalCharacterization?`), on Lean's
-standard axioms, says that `d args` is the one object with the property `P`. Its **property hash**
+**A characterization is the other certificate.** A theorem that says, for every argument of `d` and with no
+other assumption, which object `d args` is (`∀ args x, x = d args ↔ P x args`, `∀ args, d args = e`,
+`∀ args, d args ↔ P`, `∀ args x, x ∈ d args ↔ P x` for a set: TrustAnnotations' `totalCharacterization?`),
+on Lean's standard axioms, says that `d args` is the one object with the property `P`. Its **property hash**
 (`MeaningGraph.Hash.Walk.propertyHash?`, `ltb-property/1`) is its meaning hash with a marker in the place
 of `d`; there is none when `P` rests on `d`. The facet `characterization.property` records it, with
 `d`'s meaning hash, in every dataset. Given the dataset of an earlier version (`--characterized`),
