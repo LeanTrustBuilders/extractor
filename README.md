@@ -64,8 +64,11 @@ failures are `lake build --no-build 2>&1 | sed -n '/logged failures/,$s/^- //p'`
 **Large projects are extracted in parts.** Each imported module maps files into memory, and a large
 project on top of Mathlib needs more mappings than Linux allows one process by default
 (`vm.max_map_count`). `extract` imports the project in parts, each in a child process, and merges
-them: `--parts N` starts with N parts, a part that fails to import is split in two, and `--jobs N`
-runs N at once. The dataset does not depend on the split, with one exception: Lean generates some
+them: `--parts N` starts with N parts, a part that runs out of memory mappings or memory is split in
+two, and `--jobs N` runs N at once. Running out shows in several ways: an error loading a module's
+file, an uncaught `std::bad_alloc`, `INTERNAL PANIC: out of memory`, or the out-of-memory killer; the
+extraction reads each part's standard error for them. The dataset does not depend on the split, with
+one exception: Lean generates some
 auxiliary lemmas (`congr_simp`, equation lemmas) separately in several modules, and a part keeps the
 copy of the first module it imports. The content hash of a proof resting on such a lemma, its `term`
 edges, and the module recorded for the lemma can then differ between splits; `producer.parts`
