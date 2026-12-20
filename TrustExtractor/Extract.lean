@@ -55,7 +55,7 @@ open Lean
 def datasetSpec : String := "ltb-dataset/2"
 
 /-- This extractor's version. -/
-def extractorVersion : String := "0.21.1"
+def extractorVersion : String := "0.21.2"
 
 /-- The name of the local hash, `MeaningGraph.Hash.Walk.localHash`, recorded in `meta.json`. Bump it
 whenever that changes, since stored records compare against it. -/
@@ -823,6 +823,39 @@ def writeDataset (cfg : Config) (parts : Array Part) (project : String)
 of memory mappings: the caller splits the part and retries. -/
 def importFailedExit : UInt32 := 3
 
+/-- Whether an error is Lean's runtime failing to load a module's file, which is how running out of
+memory mappings (`vm.max_map_count`) shows during an import: either `failed to read file '…'`, or
+`failed to allocate … bytes for file '…' after mapping it failed: …` when the runtime could not map
+the file and could not allocate a buffer to read it into either. -/
+def isImportFailure (msg : String) : Bool :=
+  msg.startsWith "failed to read file" ||
+    (msg.startsWith "failed to allocate" && (msg.splitOn " after mapping it failed").length > 1)
+
+/-- Whether a line a child printed on its standard error says that it ran out of memory or of memory
+mappings in a way it could not catch: a C++ allocation failure (`std::bad_alloc`, after which the
+process aborts), the runtime's own (`INTERNAL PANIC: out of memory`, exit 1), or an uncaught failure
+to load a module's file (`isImportFailure`, here anywhere in the line). -/
+def reportsExhaustion (line : String) : Bool :=
+  let has (s : String) := (line.splitOn s).length > 1
+  has "std::bad_alloc" || has "INTERNAL PANIC: out of memory" || has "failed to read file '" ||
+    (has "failed to allocate" && has " after mapping it failed")
+
+/-- Whether a part whose child exited with `code` is split and retried: when importing failed
+(`importFailedExit`), when the child said it ran out of memory or memory mappings (`exhausted`,
+`reportsExhaustion`), and when it was killed by `SIGKILL` (exit 137), which the kernel's
+out-of-memory killer sends without a word. A smaller part needs fewer of both. A part that keeps
+failing is split down to one module, whose failure is then reported. -/
+def splitsOn (code : UInt32) (exhausted : Bool) : Bool :=
+  code == importFailedExit || exhausted || code == 137
+
+/-- Passes the lines of `h` on to standard error until its end, and says whether one of them
+`reportsExhaustion` (or `seen`). -/
+partial def forwardStderr (h : IO.FS.Handle) (seen : Bool := false) : IO Bool := do
+  let line ← h.getLine
+  if line.isEmpty then return seen
+  IO.eprint line
+  forwardStderr h (seen || reportsExhaustion line)
+
 /-- The parts an extraction starts with, each with its index, and the modules it leaves out: the
 modules found (or given), less those unbuilt or skipped and their importers (`unavailable`), cut
 into at most `cfg.parts` runs of consecutive modules. Also the configuration with the source
@@ -901,7 +934,9 @@ def partProducer (cfg : Config) : Json :=
   Json.mkObj [("version", toJson extractorVersion), ("lean", toJson Lean.githash),
     ("options", toJson (partOptions cfg))]
 
-/-- Runs `extract-part` on `mods` in a child process, splitting and retrying on import failure.
+/-- Runs `extract-part` on `mods` in a child process, splitting and retrying when it fails for lack
+of memory or memory mappings (`splitsOn`). The child's standard error is passed on line by line and
+read for the signs of that (`reportsExhaustion`), which no exit code carries.
 Each part is written into `dir` (`partFile`); returns their files, in order. -/
 partial def runPart (cfg : Config) (workDir dir : System.FilePath) (mods : Array Name)
     (label : String) (t0 : Nat) : IO (Array System.FilePath) := do
@@ -913,13 +948,17 @@ partial def runPart (cfg : Config) (workDir dir : System.FilePath) (mods : Array
   let args := #["extract-part"] ++ rootArgs ++ #["--modules-file", modsFile.toString,
       "--part-out", outFile.toString] ++ srcArgs ++ partOptions cfg
   progress t0 s!"part {label}: {mods.size} modules"
-  let child ← IO.Process.spawn { cmd := (← IO.appPath).toString, args, stdin := .null }
+  let child ← IO.Process.spawn
+    { cmd := (← IO.appPath).toString, args, stdin := .null, stderr := .piped }
+  let exhausted ← forwardStderr child.stderr
   let code ← child.wait
   if code == 0 then
     IO.FS.removeFile modsFile
     return #[outFile]
-  else if code == importFailedExit && mods.size > 1 then
-    progress t0 s!"part {label} could not import its modules; splitting it"
+  else if splitsOn code exhausted && mods.size > 1 then
+    progress t0 <| if code == importFailedExit then
+        s!"part {label} could not import its modules; splitting it"
+      else s!"part {label} ran out of memory or memory mappings (exit {code}); splitting it"
     let (a, b) := halves mods
     return (← runPart cfg workDir dir a s!"{label}a" t0) ++
       (← runPart cfg workDir dir b s!"{label}b" t0)
@@ -1049,7 +1088,7 @@ def extractPart (cfg : Config) (mods : Array Name) (out : System.FilePath) : IO 
   let part? ← try
       pure (some (← collectPart cfg mods project t0))
     catch e =>
-      if (toString e).startsWith "failed to read file" then
+      if isImportFailure (toString e) then
         IO.eprintln s!"import failed: {e}"
         pure none
       else throw e

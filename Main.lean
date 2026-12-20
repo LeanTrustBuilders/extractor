@@ -24,8 +24,8 @@ Options for `extract`:
   --package <name>     the package label of the first root (default: its Lake package name,
                        from lake-manifest.json; without one, the root prefix)
   --parts <n>          split the work into n parts from the start (default: 1). A part that
-                       cannot import its modules, typically because the process runs out of
-                       memory mappings (vm.max_map_count), is split in two and retried
+                       runs out of memory mappings (vm.max_map_count) or memory, whether its
+                       import fails or the process aborts, is split in two and retried
   --jobs <n>           run up to n parts at once (default: 1)
   --only-part <i>      run only the i-th of the parts --parts starts with (0-based), and write it
                        into --parts-out instead of writing the dataset: to run each part on a
