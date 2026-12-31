@@ -1,6 +1,7 @@
 import MeaningGraph
 import TrustAnnotations
 import TrustExtractor.Util
+import TrustExtractor.Axioms
 
 /-!
 # Restored hashes: what a declaration's meaning hash would be if its certified roots had not changed
@@ -101,15 +102,17 @@ def roots (env : Environment) (within : Name → Bool) (defeqHeartbeats : Nat :=
       let some oldHash := parseHex16 h | continue
       let relation := (p.getObjValAs? String "relation").toOption.getD "eq"
       goals := goals.insert e.decl { of := of.toName, old := old.toName, oldHash := oldHash, relation := relation }
-  let mut proved : Array (Goal × Name) := #[]
+  let mut bridges : Array (Goal × Name) := #[]
   for b in es do
     unless b.attr == `bridge && within b.decl do continue
     let some g := ((Json.parse b.payload).toOption.bind fun p => (p.getObjValAs? String "goal").toOption) | continue
     let some goal := goals.get? g.toName | continue
+    bridges := bridges.push (goal, b.decl)
+  let mut proved : Array (Goal × Name) := #[]
+  for ((goal, bridge), axs) in bridges.zip (← collectAxiomsOf env (bridges.map (·.2))) do
     if proved.any (·.1.of == goal.of) then continue
-    let axs ← runCoreM env (collectAxioms b.decl)
     unless axs.all standardAxioms.contains do continue
-    proved := proved.push (goal, b.decl)
+    proved := proved.push (goal, bridge)
   -- the old copies, hashed here
   let w ← runMetaM env ((Walk.new env).visit (proved.map (·.1.old) |>.filter env.contains))
   let mut out : Array Root := #[]
@@ -141,10 +144,10 @@ def totalCharacterizations (env : Environment) (keep : Name → Name → Bool) :
     let some info := env.find? e.declName | continue
     let target? ← runMetaM env (TrustAnnotations.totalCharacterization? info.type)
     unless target? == some e.target do continue
-    let axs ← runCoreM env (collectAxioms e.declName)
-    unless axs.all standardAxioms.contains do continue
     out := out.push (e.declName, e.target)
-  return out
+  let axioms ← collectAxiomsOf env (out.map (·.1))
+  return (out.zip axioms).filterMap fun (c, axs) =>
+    if axs.all standardAxioms.contains then some c else none
 
 /-- The facet `characterization.property`: for each of the theorems `owned` that characterizes a definition
 totally by a property that does not rest on it, the definition, its meaning hash and the property hash.

@@ -1,6 +1,7 @@
 import MeaningGraph
 import TrustAnnotations
 import TrustExtractor.Util
+import TrustExtractor.Axioms
 import TrustExtractor.Restored
 import TrustExtractor.Source
 import TrustExtractor.Packages
@@ -55,7 +56,7 @@ open Lean
 def datasetSpec : String := "ltb-dataset/2"
 
 /-- This extractor's version. -/
-def extractorVersion : String := "0.21.2"
+def extractorVersion : String := "0.21.3"
 
 /-- The name of the local hash, `MeaningGraph.Hash.Walk.localHash`, recorded in `meta.json`. Bump it
 whenever that changes, since stored records compare against it. -/
@@ -526,9 +527,7 @@ def collectPart (cfg : Config) (mods : Array Name) (project : String) (t0 : Nat)
   progress t0 "docstring and source facets"
 
   if cfg.axioms then
-    let axioms ← runCoreM env do
-      owned.mapM fun n => return (n, ← collectAxioms n)
-    let rows := axioms.map fun (n, axs) =>
+    let rows := (owned.zip (← collectAxiomsOf env owned)).map fun (n, axs) =>
       Json.mkObj [("decl", toJson n.toString),
         ("axioms", toJson ((axs.qsort (·.toString < ·.toString)).map (·.toString))),
         ("sorry", toJson (axs.contains ``sorryAx))]

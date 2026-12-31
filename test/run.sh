@@ -7,7 +7,8 @@
 # between A and B. Last, extracts B again as if `Fixture.Uses` did not build: that module and the
 # root, which imports it, must be listed as unavailable, and nothing else may change. Along the way,
 # extracting in parts must give the same dataset whether the parts run in one extraction or one by
-# one (--only-part) and are merged (--merge-parts).
+# one (--only-part) and are merged (--merge-parts). Before all this, test/Axioms.lean compares the axioms
+# collected with those Lean.collectAxioms gives.
 #
 # Usage: test/run.sh [KEEP_DIR]   (after `lake build` of the extractor)
 #   With KEEP_DIR, the datasets are copied to KEEP_DIR/fixture-a, KEEP_DIR/fixture-b,
@@ -20,6 +21,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 bin="$root/.lake/build/bin/trust-extract"
 [ -x "$bin" ] || { echo "build the extractor first: lake build" >&2; exit 1; }
+
+# The walk that collects the axioms of all declarations, against Lean's own function.
+(cd "$root" && lake env lean --run test/Axioms.lean)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
